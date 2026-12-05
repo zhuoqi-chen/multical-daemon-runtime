@@ -12,6 +12,7 @@
 | Python 3、pip、venv、pipx | Python 开发和工具安装 |
 | Git、SSH client、curl、jq、ripgrep、build-essential 等 | 常用研发工具 |
 | Chromium、Playwright CLI 0.1.25、Agent Skill | 容器内网页操作、截图和测试 |
+| 飞书 CLI 1.0.100、官方 Agent Skills | 访问飞书文档、消息、日历等（需单独授权） |
 
 **Ego Lite 限制：** [官方仓库](https://github.com/citrolabs/ego-lite) 说明当前支持 macOS 和 Windows，Linux 尚在路线图上，因此 Docker Linux 容器不能安装官方 Ego Lite。这里使用 Playwright CLI 作为浏览器自动化替代方案；它不支持 Ego Lite 的 Spaces 或直接继承宿主机已登录的浏览器会话。如果必须使用原生 Ego Lite，请使用支持它的独立 macOS/Windows 机器或虚拟机。
 
@@ -99,6 +100,62 @@ docker compose exec daemon playwright-cli -s=demo close
 ```
 
 使用不同的 session name 隔离不同任务。需要长期复用登录态时，可指定容器内自己的浏览器 profile 目录。登录态不自动跨不同浏览器或与宿主机共享。
+
+### 飞书 CLI（可选）
+
+镜像预装官方 `lark-cli`，守护进程启动时将同版本官方 Skills 安装到持久化的 `~/.agents/skills`。未配置飞书也不影响 Multica 与 Codex。
+
+**方案一：App ID + App Secret（推荐长期运行的机器人）**
+
+```bash
+cp lark.env.example secrets/lark.env
+chmod 600 secrets/lark.env
+```
+
+填写飞书开放平台应用「凭证与基础信息」中的 App ID 和 App Secret：
+
+```dotenv
+LARK_APP_ID=cli_...
+LARK_APP_SECRET=你的应用密钥
+LARK_APP_BRAND=feishu
+LARK_DEFAULT_AS=bot
+```
+
+这两个本项目专用变量用于启动时通过 `lark-cli config init --name multica-runtime --app-secret-stdin` 配置持久化应用身份，CLI 原生负责获取和更新 tenant access token。**App Secret 不是 user_access_token 或 tenant_access_token**，不能直接填进对应 Token 字段。应用必须在开放平台开通所需机器人权限，且拥有目标资源权限。
+
+```bash
+docker compose up -d --build
+docker compose exec daemon lark-cli whoami
+```
+
+**方案二：OAuth 用户授权（访问个人资源）**
+
+不配置外部 Token；可以复用上述应用配置后按需授权，或者在没有 `secrets/lark.env` 时手动配置应用：
+
+```bash
+docker compose exec daemon lark-cli config init
+docker compose exec daemon lark-cli auth login --domain docs,drive,im
+docker compose exec daemon lark-cli auth status --verify
+```
+
+在 Mac 上打开 CLI 输出的授权页面完成操作，根据业务选择所需权限域。登录和配置持久化在 Home volume；应用允许 refresh token 时，CLI 支持自动续期。明确以用户身份调用时使用 `--as user`。
+
+**方案三：外部短期 Token**
+
+在 `secrets/lark.env` 中只保留对应官方环境变量（请勿和方案一混用）：
+
+```dotenv
+LARKSUITE_CLI_APP_ID=cli_...
+LARKSUITE_CLI_BRAND=feishu
+LARKSUITE_CLI_DEFAULT_AS=user
+LARKSUITE_CLI_USER_ACCESS_TOKEN=真实用户访问令牌
+```
+
+机器人身份则使用 `DEFAULT_AS=bot` 和 `LARKSUITE_CLI_TENANT_ACCESS_TOKEN`。外部 Token 到期后必须由提供方更新，CLI 不自动刷新。修改此文件后必须用 `docker compose up -d --force-recreate` 重新创建容器，单纯 restart 不会重新加载 env_file。
+
+`secrets/lark.env` 可选，缺失时不影响 Multica 与 Codex。文件已被 Git 和镜像构建忽略，但环境变量凭证可被具有 Docker 管理权限的人及容器内同用户进程读取。不要把凭证写到 Agent 指令或日志，也不要输出带已解析环境变量的 `docker compose config`（仅校验用 `docker compose config --quiet`）。
+
+参考：[飞书 CLI 官方文档](https://www.feishu.cn/feishu-cli) · [开源仓库](https://github.com/larksuite/cli) · [飞书 CLI 能力与最佳实践](https://bytedance.larkoffice.com/wiki/ILuTww7Xcimb6GkhH0mcK2f4nS7)。
 
 ### 持久化与隔离
 

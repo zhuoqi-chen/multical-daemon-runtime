@@ -6,6 +6,7 @@ services:
         MULTICA_VERSION: ${MULTICA_VERSION:-0.14.1}
         CODEX_VERSION: ${CODEX_VERSION:-0.174.0}
         PLAYWRIGHT_CLI_VERSION: ${PLAYWRIGHT_CLI_VERSION:-0.1.25}
+        LARK_CLI_VERSION: ${LARK_CLI_VERSION:-1.0.100}
     init: true
     restart: unless-stopped
     shm_size: 1gb
@@ -13,6 +14,9 @@ services:
       MULTICA_SERVER_URL: ${MULTICA_SERVER_URL:-https://api.multica.ai}
       MULTICA_WORKSPACE: ${MULTICA_WORKSPACE:-}
       MULTICA_DEVICE_NAME: ${MULTICA_DEVICE_NAME:-Multica Docker}
+    env_file:
+      - path: ./secrets/lark.env
+        required: false
     secrets:
       - multica_pat
       - model_api_key

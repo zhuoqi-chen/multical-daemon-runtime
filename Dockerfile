@@ -32,6 +32,15 @@ RUN npm install -g "@openai/codex@${CODEX_VERSION}" "@playwright/cli@${PLAYWRIGH
 
 RUN ln -s /usr/bin/python3 /usr/local/bin/python
 
+# Keep the official Lark CLI and its Agent Skills on the same release.
+ARG LARK_CLI_VERSION=1.0.100
+RUN npm install -g "@larksuite/cli@${LARK_CLI_VERSION}" \
+    && mkdir -p /opt/lark-skills \
+    && curl -fsSL --retry 3 "https://codeload.github.com/larksuite/cli/tar.gz/refs/tags/v${LARK_CLI_VERSION}" \
+       | tar -xz -C /opt/lark-skills --strip-components=2 "cli-${LARK_CLI_VERSION}/skills" \
+    && test -f /opt/lark-skills/lark-shared/SKILL.md \
+    && lark-cli --version
+
 COPY --chmod=755 start-multica.sh /usr/local/bin/start-multica
 ENV HOME=/home/node \
     NPM_CONFIG_PREFIX=/home/node/.local \
