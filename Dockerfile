@@ -41,6 +41,20 @@ RUN npm install -g "@larksuite/cli@${LARK_CLI_VERSION}" \
     && test -f /opt/lark-skills/lark-shared/SKILL.md \
     && lark-cli --version
 
+# Pin the exact GitLab CLI release, including the requested build hash.
+RUN set -eu; \
+    archive="glab_1.130.0_linux_${TARGETARCH}.tar.gz"; \
+    url="https://gitlab.com/gitlab-org/cli/-/releases/v1.130.0/downloads"; \
+    tmp="$(mktemp -d)"; cd "$tmp"; \
+    curl -fsSL --retry 3 "$url/$archive" -o "$archive"; \
+    curl -fsSL --retry 3 "$url/checksums.txt" -o checksums.txt; \
+    grep -F "  $archive" checksums.txt | sha256sum -c -; \
+    tar -xzf "$archive"; \
+    install -m 755 bin/glab /usr/local/bin/glab; \
+    test "$(glab --version)" = "glab 1.130.0 (9b430a11f)"; \
+    cd /; rm -rf "$tmp"
+
+COPY glab-config.yml /opt/glab-config.yml
 COPY --chmod=755 start-multica.sh /usr/local/bin/start-multica
 ENV HOME=/home/node \
     NPM_CONFIG_PREFIX=/home/node/.local \

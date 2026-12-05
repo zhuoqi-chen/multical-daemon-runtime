@@ -1,0 +1,3 @@
+# Default settings for a new container; authentication is stored in the volume.
+host: git.patsnap.com
+check_update: false

@@ -17,6 +17,8 @@ services:
     env_file:
       - path: ./secrets/lark.env
         required: false
+      - path: ./secrets/glab.env
+        required: false
     secrets:
       - multica_pat
       - model_api_key

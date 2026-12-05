@@ -15,6 +15,28 @@ fi
 mkdir -p "$HOME/.agents/skills"
 cp -R /opt/lark-skills/. "$HOME/.agents/skills/"
 
+# Seed glab configuration without overwriting saved GitLab credentials.
+glab_config="$HOME/.config/glab-cli/config.yml"
+if [[ ! -e "$glab_config" ]]; then
+    mkdir -p "$(dirname "$glab_config")"
+    install -m 600 /opt/glab-config.yml "$glab_config"
+fi
+
+# Keep the configured default host current without touching stored credentials.
+glab_host="${GLAB_HOST:-git.patsnap.com}"
+glab config set host "$glab_host" --global >/dev/null
+
+# Optionally provision a PAT into glab's persistent credential store.
+if [[ -n "${GLAB_PAT:-}" ]]; then
+    if printf '%s\n' "$GLAB_PAT" | timeout 30s glab auth login \
+        --hostname "$glab_host" --stdin --insecure-storage >/dev/null 2>&1; then
+        echo "GitLab CLI authentication configured."
+    else
+        echo "Warning: GitLab CLI login failed; check GitLab connectivity and GLAB_PAT. Multica startup will continue." >&2
+    fi
+    unset GLAB_PAT
+fi
+
 # Native app credentials let lark-cli obtain and renew tenant access tokens.
 # This is a separate mode from injecting a short-lived user/tenant token.
 if [[ -n "${LARK_APP_ID:-}" || -n "${LARK_APP_SECRET:-}" ]]; then

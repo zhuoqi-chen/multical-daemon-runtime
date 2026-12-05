@@ -13,6 +13,7 @@
 | Git、SSH client、curl、jq、ripgrep、build-essential 等 | 常用研发工具 |
 | Chromium、Playwright CLI 0.1.25、Agent Skill | 容器内网页操作、截图和测试 |
 | 飞书 CLI 1.0.100、官方 Agent Skills | 访问飞书文档、消息、日历等（需单独授权） |
+| GitLab CLI glab 1.130.0 (9b430a11f) | GitLab 项目、Issue、Merge Request 等 |
 
 **Ego Lite 限制：** [官方仓库](https://github.com/citrolabs/ego-lite) 说明当前支持 macOS 和 Windows，Linux 尚在路线图上，因此 Docker Linux 容器不能安装官方 Ego Lite。这里使用 Playwright CLI 作为浏览器自动化替代方案；它不支持 Ego Lite 的 Spaces 或直接继承宿主机已登录的浏览器会话。如果必须使用原生 Ego Lite，请使用支持它的独立 macOS/Windows 机器或虚拟机。
 
@@ -156,6 +157,36 @@ LARKSUITE_CLI_USER_ACCESS_TOKEN=真实用户访问令牌
 `secrets/lark.env` 可选，缺失时不影响 Multica 与 Codex。文件已被 Git 和镜像构建忽略，但环境变量凭证可被具有 Docker 管理权限的人及容器内同用户进程读取。不要把凭证写到 Agent 指令或日志，也不要输出带已解析环境变量的 `docker compose config`（仅校验用 `docker compose config --quiet`）。
 
 参考：[飞书 CLI 官方文档](https://www.feishu.cn/feishu-cli) · [开源仓库](https://github.com/larksuite/cli) · [飞书 CLI 能力与最佳实践](https://bytedance.larkoffice.com/wiki/ILuTww7Xcimb6GkhH0mcK2f4nS7)。
+
+### GitLab CLI（glab）
+
+镜像固定安装 `glab 1.130.0 (9b430a11f)`，从官方发行包下载并验证 SHA-256 和构建号。项目的 `glab-config.yml` 为默认配置模板：首次启动自动复制到持久化的 `~/.config/glab-cli/config.yml`，默认 GitLab 地址为 `git.patsnap.com`，启动时从 `GLAB_HOST` 同步默认服务器，不覆盖已有登录凭证。
+
+```bash
+docker compose exec daemon glab --version
+docker compose exec daemon glab config get host --global
+docker compose exec daemon glab auth login --hostname git.patsnap.com
+docker compose exec daemon glab auth status --hostname git.patsnap.com
+```
+
+**使用 PAT 自动登录（适合容器）：**
+
+在公司 GitLab 创建适合所需操作的 Personal Access Token，然后创建或编辑本地忽略的 `secrets/glab.env`：
+
+```dotenv
+GLAB_HOST=git.patsnap.com
+GLAB_PAT=你的GitLab PAT
+```
+
+```bash
+chmod 600 secrets/glab.env
+docker compose up -d --build --force-recreate
+docker compose exec daemon glab auth status --hostname git.patsnap.com
+```
+
+容器启动时自动通过 `glab auth login --stdin --insecure-storage` 将 PAT 写入持久化的 CLI 登录配置，无需依赖 Agent 的环境变量。修改 `GLAB_HOST`（仅主机名，可带端口，不含协议）或轮换 Token 后重新创建容器即可。`secrets/glab.env` 可选，未填写不影响 Multica；GitLab 网络或认证失败时启动日志会提示，但继续运行 Multica。不要在仓库配置模板中填写 Token，保护 Docker Volume 和本地凭证文件。该可选 env_file 的内容也可被拥有 Docker 管理权限的人查看。
+
+Git SSH clone/push 仍需单独配置容器内 SSH 凭证或选用 HTTPS 认证。
 
 ### 持久化与隔离
 
