@@ -1,0 +1,48 @@
+FROM node:22-bookworm-slim
+
+ARG MULTICA_VERSION=0.14.1
+ARG CODEX_VERSION=0.174.0
+ARG PLAYWRIGHT_CLI_VERSION=0.1.25
+ARG TARGETARCH
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers \
+    PYTHONUNBUFFERED=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates curl git openssh-client jq unzip zip rsync ripgrep \
+    bash zsh procps iproute2 dnsutils build-essential pkg-config \
+    python3 python3-pip python3-venv pipx fonts-noto-cjk \
+    && rm -rf /var/lib/apt/lists/*
+
+# Use the official release and verify the archive before installing.
+RUN set -eu; \
+    archive="multica-cli-${MULTICA_VERSION}-linux-${TARGETARCH}.tar.gz"; \
+    url="https://github.com/multica-ai/multica/releases/download/v${MULTICA_VERSION}"; \
+    tmp="$(mktemp -d)"; cd "$tmp"; \
+    curl -fsSL --retry 3 "$url/$archive" -o "$archive"; \
+    curl -fsSL --retry 3 "$url/checksums.txt" -o checksums.txt; \
+    grep -F "  $archive" checksums.txt | sha256sum -c -; \
+    tar -xzf "$archive" -C /usr/local/bin multica; \
+    chmod +x /usr/local/bin/multica; cd /; rm -rf "$tmp"
+
+RUN npm install -g "@openai/codex@${CODEX_VERSION}" "@playwright/cli@${PLAYWRIGHT_CLI_VERSION}" pnpm \
+    && playwright-cli install-browser chromium --with-deps \
+    && rm -rf /var/lib/apt/lists/* /root/.npm
+
+RUN ln -s /usr/bin/python3 /usr/local/bin/python
+
+COPY --chmod=755 start-multica.sh /usr/local/bin/start-multica
+ENV HOME=/home/node \
+    NPM_CONFIG_PREFIX=/home/node/.local \
+    PLAYWRIGHT_MCP_BROWSER=chromium \
+    PATH=/home/node/.local/bin:$PATH
+
+USER node
+WORKDIR /home/node
+RUN mkdir -p .multica .codex .local/bin multica_workspaces \
+    && playwright-cli install --skills=agents --global \
+    && multica version && codex --version && node --version \
+    && python3 --version && playwright-cli --version
+
+CMD ["/usr/local/bin/start-multica"]

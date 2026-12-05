@@ -1,0 +1,31 @@
+services:
+  daemon:
+    build:
+      context: .
+      args:
+        MULTICA_VERSION: ${MULTICA_VERSION:-0.14.1}
+        CODEX_VERSION: ${CODEX_VERSION:-0.174.0}
+        PLAYWRIGHT_CLI_VERSION: ${PLAYWRIGHT_CLI_VERSION:-0.1.25}
+    init: true
+    restart: unless-stopped
+    shm_size: 1gb
+    environment:
+      MULTICA_SERVER_URL: ${MULTICA_SERVER_URL:-https://api.multica.ai}
+      MULTICA_WORKSPACE: ${MULTICA_WORKSPACE:-}
+      MULTICA_DEVICE_NAME: ${MULTICA_DEVICE_NAME:-Multica Docker}
+    secrets:
+      - multica_pat
+      - model_api_key
+    volumes:
+      - runtime_home:/home/node
+      - ./codex-config.toml:/home/node/.codex/config.toml:ro
+    stop_grace_period: 60s
+
+secrets:
+  multica_pat:
+    file: ./secrets/multica-pat
+  model_api_key:
+    file: ./secrets/model-api-key
+
+volumes:
+  runtime_home:

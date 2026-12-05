@@ -1,0 +1,11 @@
+# The URL is the Mac host's Magpie gateway, as seen from Docker Desktop.
+model = "codex/gpt-6.2-sol"
+model_provider = "magpie"
+cli_auth_credentials_store = "file"
+
+[model_providers.magpie]
+name = "Magpie Gateway"
+base_url = "http://host.docker.internal:3425/v1"
+wire_api = "responses"
+# The API key is provisioned into Codex's auth store from a Docker secret.
+requires_openai_auth = true

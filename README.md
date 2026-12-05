@@ -1,0 +1,119 @@
+# Multica Daemon Runtime (Docker)
+
+在一个独立的 Linux 容器里运行 Multica 守护进程和 Codex，适用于 Apple Silicon（arm64）和 x86_64。宿主机只需要 Docker + Docker Compose v2，不需要安装 Node、Python、Multica CLI 或 Codex。
+
+## 预装环境
+
+| 工具 | 用途 |
+| --- | --- |
+| Multica CLI 0.14.1 | 连接 Multica、注册 Codex runtime |
+| Codex CLI 0.174.0 | 执行 Agent 任务 |
+| Node.js 22、npm、pnpm、yarn | 前端和 Node 开发 |
+| Python 3、pip、venv、pipx | Python 开发和工具安装 |
+| Git、SSH client、curl、jq、ripgrep、build-essential 等 | 常用研发工具 |
+| Chromium、Playwright CLI 0.1.25、Agent Skill | 容器内网页操作、截图和测试 |
+
+**Ego Lite 限制：** [官方仓库](https://github.com/citrolabs/ego-lite) 说明当前支持 macOS 和 Windows，Linux 尚在路线图上，因此 Docker Linux 容器不能安装官方 Ego Lite。这里使用 Playwright CLI 作为浏览器自动化替代方案；它不支持 Ego Lite 的 Spaces 或直接继承宿主机已登录的浏览器会话。如果必须使用原生 Ego Lite，请使用支持它的独立 macOS/Windows 机器或虚拟机。
+
+## 首次启动
+
+当前 Apple Silicon 镜像已构建成功（约 2.31 GB），首次拉取耗时较长，后续可复用构建缓存。
+
+### 1. 配置 Multica
+
+```bash
+cp .env.example .env
+```
+
+默认连接 SaaS（`https://api.multica.ai`）。如使用自托管 Multica，请在 `.env` 修改 API 地址。如果服务运行在宿主 Mac 上，使用容器可访问的地址（如 `http://host.docker.internal:8080`），而非 localhost。可选填写 `MULTICA_WORKSPACE` 为工作区 slug，例如 `ip-checking`。
+
+在实际使用的 Multica 实例中进入 Settings → API Tokens 创建个人访问令牌（PAT）；SaaS 用户可使用 [Multica API Tokens](https://multica.ai/settings?tab=tokens)。将其单独保存到本项目的 `secrets/multica-pat` 文件，只包含 token，不要加引号。目录限制宿主机其他用户访问，文件需允许容器内非 root 用户读取：
+
+```bash
+mkdir -p secrets
+chmod 700 secrets
+# 终端输入时不显示 token
+bash -c 'read -rsp "Multica PAT: " pat; printf "\n"; printf "%s\n" "$pat" > secrets/multica-pat'
+chmod 644 secrets/multica-pat
+```
+
+`.env` 和 `secrets/` 已排除在 Git 及镜像构建上下文之外。
+
+### 2. 配置 Codex 模型网关
+
+默认使用宿主 Mac 的 Magpie 网关：
+
+| 配置 | 值 |
+| --- | --- |
+| Mac 上的服务地址 | `http://127.0.0.1:3425/v1` |
+| 容器访问地址 | `http://host.docker.internal:3425/v1` |
+| 默认模型 | `codex/gpt-6.2-sol` |
+| API 协议 | OpenAI Responses API |
+
+`codex-config.toml` 以只读方式挂载到容器的 `~/.codex/config.toml`，Multica 创建运行任务时会读取这份配置。切换模型或网关时修改该文件中的 `model` 和 `base_url`；需要其他用户级 Codex 设置（例如 MCP）也可编辑此文件。Agent 的 Model 选项留空，使用 Codex 的默认模型。
+
+模型密钥单独保存在 `secrets/model-api-key`，首次部署时创建此文件，启动脚本自动通过 stdin 为 Codex 设置 API Key，不需要再登录 ChatGPT。密钥轮换时替换此文件：
+
+```bash
+mkdir -p secrets
+chmod 700 secrets
+bash -c 'read -rsp "Model API Key: " key; printf "\n"; printf "%s\n" "$key" > secrets/model-api-key'
+chmod 644 secrets/model-api-key
+```
+
+更新模型配置或密钥后执行 `docker compose up -d --force-recreate`。Mac 上的 Magpie 需保持运行，容器无法用自己的 `127.0.0.1` 访问宿主机网关。
+
+### 3. 一键启动
+
+```bash
+docker compose up -d --build
+```
+
+```bash
+docker compose logs -f daemon
+docker compose exec daemon multica --profile container daemon status
+docker compose exec daemon multica --profile container runtime list
+```
+
+在 Multica 的 Runtimes 页面找到 **Multica Docker** 设备上的 Codex runtime，然后把需要在容器中执行的 Agent 切换到它。此配置本身不会停止或替换 Mac 上已有的 daemon。
+
+## 日常操作
+
+```bash
+docker compose exec daemon bash                 # 容器命令行
+docker compose restart daemon                   # 重启
+docker compose down                             # 停止但保留持久化数据
+docker compose up -d                            # 再启动
+```
+
+在 `.env` 修改对应版本后运行 `docker compose up -d --build` 更新工具；daemon 自更新已关闭，使用镜像管理工具版本。
+
+### 浏览器自动化
+
+Playwright CLI 在容器中默认以无头模式运行，不依赖宿主浏览器。已为 Codex 安装全局 Skill。示例：
+
+```bash
+docker compose exec daemon playwright-cli -s=demo open https://example.com --browser=chromium --persistent
+docker compose exec daemon playwright-cli -s=demo snapshot
+docker compose exec daemon playwright-cli -s=demo close
+```
+
+使用不同的 session name 隔离不同任务。需要长期复用登录态时，可指定容器内自己的浏览器 profile 目录。登录态不自动跨不同浏览器或与宿主机共享。
+
+### 持久化与隔离
+
+- Docker named volume `runtime_home` 保存 `/home/node`，包括 `.multica`（独立的 container profile 与 daemon ID）、`.codex`、用户级 Skill、Git/SSH 配置、浏览器状态、缓存和 `multica_workspaces` 任务目录。
+- npm 全局安装的额外用户工具默认写入 `~/.local`；Python 额外依赖使用项目 venv 或 pipx。需要系统级依赖时扩展 Dockerfile 后重建。
+- 未挂载宿主机 Home、Docker socket 或 SSH 私钥；不使用 privileged。容器进程以普通用户运行，不会直接修改宿主机文件。Docker 容器不是绝对安全边界；同容器中的任务共享此用户数据，不适用于互不信任的任务。
+- 如果要访问公司 GitLab、私有包源或内网，请在容器内单独配置对应认证、网络和 CA；默认不会继承 Mac 的登录状态或凭证。
+- **不要执行 `docker compose down -v` 除非确认要清空数据**：它将删除登录态、工作区、daemon 标识和其他持久化文件。
+
+## 本地验证记录
+
+- arm64 镜像成功构建；普通用户身份、工具版本、持久化目录可写、Playwright Skill 安装均已验证。
+- Chromium 无头浏览器打开容器内的测试网页并获取页面 snapshot 成功。
+- 从容器访问 Multica SaaS 及自托管局域网实例的 `/health` 均返回 HTTP 200。
+- 容器使用 Magpie 网关完成 Codex 真实推理，返回预期的测试响应。
+- 使用自托管 Multica 实例启动 daemon，容器内状态查询返回 `running`；尚未独立验证 Multica 内完整 Agent 任务，x86_64 镜像未实测。
+
+参考：[Multica 容器运行说明](https://multica.ai/docs/zh/daemon-runtimes) · [Multica CLI](https://multica.ai/docs/cli) · [Playwright CLI](https://github.com/microsoft/playwright-cli) · [Ego Lite](https://lite.ego.app/)
