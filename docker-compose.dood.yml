@@ -1,0 +1,20 @@
+# Opt in only on a trusted, dedicated Docker host.
+services:
+  daemon:
+    environment:
+      DOCKER_HOST: unix:///var/run/docker.sock
+      MULTICA_WORKSPACES_ROOT: ${DOOD_WORKSPACES_ROOT:?Set an absolute DooD workspace path}
+    group_add:
+      - "${DOOD_SOCKET_GID:?Set the Docker socket group ID}"
+    volumes:
+      - type: bind
+        source: ${DOOD_SOCKET_PATH:-/var/run/docker.sock}
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: false
+      # Docker resolves bind sources on the engine host, not in this container.
+      - type: bind
+        source: ${DOOD_WORKSPACES_ROOT:?Set an absolute DooD workspace path}
+        target: ${DOOD_WORKSPACES_ROOT:?Set an absolute DooD workspace path}
+        bind:
+          create_host_path: false

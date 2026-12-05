@@ -1,3 +1,4 @@
+FROM docker:29.8.2-cli AS docker_cli
 FROM node:22-bookworm-slim
 
 ARG MULTICA_VERSION=0.14.1
@@ -57,6 +58,9 @@ RUN set -eu; \
 
 # Merge generated model settings without discarding unrelated native Codex settings.
 RUN python3 -m pip install --no-cache-dir --target /opt/runtime-python tomlkit==0.13.3
+COPY --from=docker_cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker_cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
+RUN docker --version && docker compose version && docker buildx version
 COPY runtime-secrets.sh /usr/local/lib/runtime-secrets.sh
 COPY --chmod=755 lark-cli-wrapper.sh /opt/runtime/bin/lark-cli
 COPY --chmod=755 start-multica.sh /usr/local/bin/start-multica

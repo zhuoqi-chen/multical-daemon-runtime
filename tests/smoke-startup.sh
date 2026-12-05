@@ -36,7 +36,7 @@ STUB
 #!/usr/bin/env bash
 case "$*" in
     *"login --token") read -r secret; [[ "$secret" == synthetic-multica ]];;
-    *"daemon start"*) [[ " $* " == *" --max-concurrent-tasks 2 "* ]];;
+    *"daemon start"*) [[ " $* " == *" --max-concurrent-tasks 2 "* && " $* " == *" --workspaces-root ${MULTICA_WORKSPACES_ROOT:-$HOME/multica_workspaces} "* ]];;
     *) exit 1;;
 esac
 STUB
@@ -50,4 +50,10 @@ STUB
     fi
     grep -q "must be a positive integer" <<< "$output"
     echo "PASS: invalid concurrency is rejected"
+    MULTICA_WORKSPACES_ROOT=/tmp/dood-workspaces /usr/local/bin/start-multica >/dev/null 2>&1
+    test -d /tmp/dood-workspaces
+    echo "PASS: custom workspace root is forwarded"
+    if MULTICA_WORKSPACES_ROOT=relative /usr/local/bin/start-multica >/dev/null 2>&1; then
+        echo "FAIL: relative workspace root accepted" >&2; exit 1
+    fi
 '

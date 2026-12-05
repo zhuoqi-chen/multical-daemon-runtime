@@ -14,6 +14,7 @@
 | Chromium、Playwright CLI 0.1.25、Agent Skill | 网页操作与测试 |
 | 飞书 CLI 1.0.100、官方 Agent Skills | 飞书操作（需单独授权） |
 | GitLab CLI 1.130.0 | GitLab 项目、Issue、MR |
+| Docker CLI 29.8.2、Compose、Buildx | 可选 DooD 业务容器开发与测试 |
 
 [Ego Lite 官方仓库](https://github.com/citrolabs/ego-lite) 尚未提供 Linux 版，因此使用容器内的 Playwright Chromium 作为浏览器自动化替代方案，不继承 Mac 的浏览器登录态。
 
@@ -108,6 +109,36 @@ docker compose up -d --no-build   # 再启动（复用本地镜像）
 
 在容器内检查必需凭证、守护进程、Codex 原生配置和模型网关（`/models`，不消耗推理额度）、飞书真实 API、GitLab HTTPS API 与 SSH、Chromium 启动和磁盘空间。不输出密钥或原始认证响应。不改变账户、任务或远端资源；没有配置的可选 API 显示 SKIP。任何失败检查会返回非零退出码，方便后续自动化检查。注意 Docker Healthcheck 只检查 daemon 就绪，Doctor 是更全面的工具诊断。
 
+### Docker 容器开发（可选 DooD）
+
+默认不挂载 Docker socket。启用后，Runtime 中的非 root Agent 通过 Docker CLI 调用宿主的 Docker Engine，业务容器与 Runtime 平级，无需 DinD 或 privileged 模式。支持 Linux Docker Engine 和 Mac OrbStack。
+
+1. 在项目目录创建专用共享工作区：`mkdir -p workspaces`。Linux 上确保该目录对容器用户 UID/GID 1000 可写（如由管理员将该专用目录的所有者设为 `1000:1000`）。
+2. 确认宿主 Docker socket 的路径和容器内对应的 GID。在标准 Linux Docker Engine 上通常为 `/var/run/docker.sock`，GID 可通过 `stat -c %g /var/run/docker.sock` 查询。Mac OrbStack 默认 socket 挂载到 Linux 容器后实测 GID 为 `0`；不要修改 socket 为全员可写。
+3. 在已有 `.env` 中添加以下配置，工作区填写实际绝对路径：
+
+   ```dotenv
+   COMPOSE_FILE=docker-compose.yml:docker-compose.dood.yml
+   DOOD_SOCKET_PATH=/var/run/docker.sock
+   DOOD_SOCKET_GID=0
+   DOOD_WORKSPACES_ROOT=/absolute/path/to/multical-daemon-runtime/workspaces
+   ```
+
+4. 确认没有正在执行的 Multica 任务后，执行 `docker compose up -d --build`。以后仍可使用原有 `docker compose` 和 `./doctor.sh` 命令；Doctor 将额外检查 Docker 引擎、Compose、Buildx 和共享目录权限。
+
+   ```bash
+   docker compose exec daemon docker version
+   docker compose exec daemon docker compose version
+   docker compose exec daemon docker buildx version
+   ./tests/smoke-dood.sh
+   ```
+
+Agent 在共享工作区可直接运行 `docker build`、`docker compose up -d` 和 `docker compose logs`。源码目录在宿主和 Runtime 中使用同一个绝对路径，因此业务 Compose 的 `./src:/app/src` 等相对 bind mount 能正确解析。业务端口发布到宿主；在 Runtime 中使用 `host.docker.internal`（OrbStack）或 Linux 宿主可达地址，而不是 Runtime 的 `localhost`。
+
+**已有实例切换注意事项**：原 `/home/node` Volume 和旧 `/home/node/multica_workspaces` 完整保留，不自动搬迁 Git worktree 或已有任务。DooD 模式下 daemon 使用新共享工作区；已有任务如仍指向旧路径，不应直接用该路径执行需要 bind mount 的 Compose，建议在新工作区新建任务。关闭时移除 `.env` 中的 `COMPOSE_FILE` 配置，再运行 `docker compose up -d --no-build --force-recreate`，恢复原工作区。不要删除任何 Volume。
+
+**安全边界**：能访问 Docker socket 的 Agent 实际上能够管理宿主 Docker 引擎中的全部容器及其可访问数据。仅在信任的专用研发主机或独立 Linux VM 上开启；不要与生产或其他不受信任的任务共用引擎。任务结束后应清理自己创建的 Compose 项目，不要执行全局 prune 或删除其他服务。
+
 ### 浏览器自动化
 
 Playwright 在容器中默认以无头模式运行，已为 Codex 安装全局 Skill：
@@ -158,7 +189,7 @@ PAT 已写入本地配置不等于真实 HTTPS API 可达，需通过 API 请求
 
 - Named volume `runtime_home` 保存 `/home/node`：Multica profile 与 daemon ID、Codex、飞书、GLAB 认证、SSH 配置、用户级 Skills、浏览器状态和任务工作目录。
 - npm 额外全局工具默认写入 `~/.local`；Python 项目依赖使用 venv 或 pipx。
-- 不挂载 Mac Home、Docker socket 或 SSH 私钥，不以 privileged/root 运行。容器内同用户的任务仍可读取其持久化凭证，不适用于互不信任的任务。
+- 默认不挂载 Mac Home、Docker socket 或 SSH 私钥，不以 privileged/root 运行。可选 DooD 模式会挂载 Docker socket 和专用共享工作区，失去对宿主 Docker 引擎的隔离。容器内同用户的任务仍可读取其持久化凭证，不适用于互不信任的任务。
 - 普通配置才进入 Compose 环境变量。统一凭证文件只读挂载、使用 CLI 标准输入保存认证；外部飞书 Token 模式例外，仅在 CLI 调用时注入。
 - 公司 GitLab、私有包源或内网需正常网络、认证和 CA，不会自动继承宿主机登录态。
 - 不要执行 `docker compose down -v`，除非确认要清除全部登录、SSH 和任务数据。

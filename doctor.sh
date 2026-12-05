@@ -176,6 +176,21 @@ r = run("node", "-e", browser, timeout=20)
 report("Playwright Chromium", "OK" if r and r.returncode == 0 else "FAIL",
        "无头浏览器启动成功" if r and r.returncode == 0 else reason(r))
 
+if not os.environ.get("DOCKER_HOST"):
+    report("Docker (DooD)", "SKIP", "未开启 DooD")
+else:
+    engine = run("docker", "version", "--format", "{{.Server.Version}}")
+    compose = run("docker", "compose", "version", "--short")
+    buildx = run("docker", "buildx", "version")
+    if all(r and r.returncode == 0 for r in (engine, compose, buildx)):
+        report("Docker (DooD)", "OK", "引擎可达，Compose 和 Buildx 可用")
+    else:
+        report("Docker (DooD)", "FAIL", "检查 Docker socket、群组权限或 CLI 插件")
+    root = Path(os.environ.get("MULTICA_WORKSPACES_ROOT", ""))
+    ready = root.is_absolute() and root.is_dir() and os.access(root, os.W_OK)
+    report("Docker workspace", "OK" if ready else "FAIL",
+           "共享工作目录可写" if ready else "共享工作目录未配置或不可写")
+
 disk = shutil.disk_usage(Path.home())
 used = round(disk.used / disk.total * 100)
 report("Disk usage", "FAIL" if used >= 95 else "OK",

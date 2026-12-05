@@ -20,6 +20,12 @@ if [[ ! "$max_concurrent_tasks" =~ ^[1-9][0-9]*$ ]]; then
     exit 1
 fi
 
+workspaces_root="${MULTICA_WORKSPACES_ROOT:-$HOME/multica_workspaces}"
+if [[ "$workspaces_root" != /* ]] || ! mkdir -p "$workspaces_root" || [[ ! -w "$workspaces_root" ]]; then
+    echo "Multica workspaces root must be an absolute, writable directory." >&2
+    exit 1
+fi
+
 # Update only the managed Codex settings; preserve any other local settings.
 PYTHONPATH=/opt/runtime-python python3 - <<'PYCODE'
 import os
@@ -112,4 +118,4 @@ fi
 exec multica --profile container daemon start --foreground --no-auto-update \
     --device-name "$MULTICA_DEVICE_NAME" \
     --max-concurrent-tasks "$max_concurrent_tasks" \
-    --workspaces-root "$HOME/multica_workspaces"
+    --workspaces-root "$workspaces_root"
