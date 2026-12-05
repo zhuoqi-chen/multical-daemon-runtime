@@ -9,6 +9,7 @@ services:
       MULTICA_SERVER_URL: ${MULTICA_SERVER_URL:-https://api.multica.ai}
       MULTICA_WORKSPACE: ${MULTICA_WORKSPACE:-}
       MULTICA_DEVICE_NAME: ${MULTICA_DEVICE_NAME:-Multica Docker}
+      MULTICA_DAEMON_MAX_CONCURRENT_TASKS: ${MULTICA_DAEMON_MAX_CONCURRENT_TASKS:-2}
       CODEX_MODEL: ${CODEX_MODEL:-codex/gpt-6.1-sol}
       CODEX_MODEL_PROVIDER: ${CODEX_MODEL_PROVIDER:-magpie}
       CODEX_PROVIDER_NAME: ${CODEX_PROVIDER_NAME:-Magpie Gateway}
@@ -21,6 +22,12 @@ services:
       - runtime_credentials
     volumes:
       - runtime_home:/home/node
+    healthcheck:
+      test: ["CMD-SHELL", "multica --profile container daemon status --output json 2>/dev/null | jq -e '.status == \"running\"' >/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
     stop_grace_period: 60s
 
 secrets:

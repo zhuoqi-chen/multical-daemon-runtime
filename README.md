@@ -40,7 +40,7 @@ Docker Compose 将私有目录下的凭证文件作为只读 Secret 挂载到容
 
 ### .env：普通配置
 
-- **Multica**：默认连接 SaaS（`https://api.multica.ai`），自托管实例设置 `MULTICA_SERVER_URL` 和可选 `MULTICA_WORKSPACE`。宿主 Mac 上的服务使用容器可达地址，如 `http://host.docker.internal:8080`，而不是容器内的 localhost。
+- **Multica**：默认连接 SaaS（`https://api.multica.ai`），自托管实例设置 `MULTICA_SERVER_URL` 和可选 `MULTICA_WORKSPACE`。通过 `MULTICA_DAEMON_MAX_CONCURRENT_TASKS` 配置最大并发任务数（默认 2，必须为正整数）。宿主 Mac 上的服务使用容器可达地址，如 `http://host.docker.internal:8080`，而不是容器内的 localhost。
 - **Codex**：`CODEX_MODEL`、`CODEX_MODEL_PROVIDER`、`CODEX_PROVIDER_NAME`、`CODEX_BASE_URL`。默认接宿主机 Magpie 网关，使用 OpenAI Responses API。Multica Agent 的 Model 选项留空即可使用这里的默认模型。
 - **飞书**：`LARK_APP_ID`、`LARK_APP_BRAND`、`LARK_DEFAULT_AS`。
 - **GitLab**：`GLAB_HOST` 默认 `git.patsnap.com`，仅填写主机名（可含端口），不含协议。
@@ -89,6 +89,8 @@ docker compose exec daemon multica --profile container runtime list
 
 在 Multica 的 Runtimes 页面选择 **Multica Docker** 设备上的 Codex runtime。此配置不会停止 Mac 上已有的 daemon。
 
+容器运行状态以 Docker Healthcheck 为准，`docker compose ps` 显示 `healthy` 表示 Multica daemon 已就绪；第三方服务网络不作为容器健康的门禁。GLAB 或飞书初始化失败只记录告警，核心 Multica/Codex 必需配置或认证失败仍会阻止启动并由 Docker 重试。
+
 ## 日常操作
 
 ```bash
@@ -97,6 +99,14 @@ docker compose restart daemon     # 普通重启
 docker compose down               # 停止（保留 Volume）
 docker compose up -d --no-build   # 再启动（复用本地镜像）
 ```
+
+### 一键诊断
+
+```bash
+./doctor.sh
+```
+
+在容器内检查必需凭证、守护进程、Codex 原生配置和模型网关（`/models`，不消耗推理额度）、飞书真实 API、GitLab HTTPS API 与 SSH、Chromium 启动和磁盘空间。不输出密钥或原始认证响应。不改变账户、任务或远端资源；没有配置的可选 API 显示 SKIP。任何失败检查会返回非零退出码，方便后续自动化检查。注意 Docker Healthcheck 只检查 daemon 就绪，Doctor 是更全面的工具诊断。
 
 ### 浏览器自动化
 
@@ -154,6 +164,13 @@ PAT 已写入本地配置不等于真实 HTTPS API 可达，需通过 API 请求
 - 不要执行 `docker compose down -v`，除非确认要清除全部登录、SSH 和任务数据。
 
 ## 验证范围
+
+修改启动脚本后可运行离线 smoke test（使用已构建镜像、模拟凭证和隔离容器，不访问真实服务）：
+
+```bash
+./tests/smoke-startup.sh
+```
+
 
 arm64 镜像、Multica daemon、Codex 模型网关、Playwright Chromium 和飞书机器人认证此前均已实际验证。GitLab HTTPS API 取决于公司网络，SSH 取决于公钥授权；x86_64 镜像尚未实测。
 

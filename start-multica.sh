@@ -9,19 +9,16 @@ fi
 
 multica_pat="$(runtime_secret MULTICA_PAT)"
 model_api_key="$(runtime_secret MODEL_API_KEY)"
-glab_pat="$(runtime_secret GLAB_PAT)"
-lark_app_secret="$(runtime_secret LARK_APP_SECRET)"
-lark_user_token="$(runtime_secret LARK_USER_ACCESS_TOKEN)"
-lark_tenant_token="$(runtime_secret LARK_TENANT_ACCESS_TOKEN)"
-
 if [[ -z "$multica_pat" || -z "$model_api_key" ]]; then
     echo "MULTICA_PAT and MODEL_API_KEY are required in secrets/runtime.env." >&2
     exit 1
 fi
 
-# Refresh official skills in the persistent home so existing volumes get them too.
-mkdir -p "$HOME/.agents/skills"
-cp -R /opt/lark-skills/. "$HOME/.agents/skills/"
+max_concurrent_tasks="${MULTICA_DAEMON_MAX_CONCURRENT_TASKS:-2}"
+if [[ ! "$max_concurrent_tasks" =~ ^[1-9][0-9]*$ ]]; then
+    echo "MULTICA_DAEMON_MAX_CONCURRENT_TASKS must be a positive integer." >&2
+    exit 1
+fi
 
 # Update only the managed Codex settings; preserve any other local settings.
 PYTHONPATH=/opt/runtime-python python3 - <<'PYCODE'
@@ -52,56 +49,67 @@ with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as f:
 os.replace(tmp, path)
 PYCODE
 
-# Configure the default GitLab server without overwriting other stored credentials.
-glab_host="${GLAB_HOST:-git.patsnap.com}"
-glab config set host "$glab_host" --global >/dev/null
-glab config set check_update false --global >/dev/null
-
-if [[ -n "$glab_pat" ]]; then
-    if printf '%s\n' "$glab_pat" | timeout 30s glab auth login \
-        --hostname "$glab_host" --stdin --insecure-storage >/dev/null 2>&1; then
-        echo "GitLab CLI authentication configured."
-    else
-        echo "Warning: GitLab CLI credential setup failed; check GitLab connectivity and GLAB_PAT. Multica startup will continue." >&2
+# Optional integrations must not prevent the core daemon from starting.
+# Explicit returns are needed because these functions run inside conditionals.
+configure_glab() {
+    local glab_pat glab_host
+    glab_pat="$(runtime_secret GLAB_PAT)" || return 1
+    glab_host="${GLAB_HOST:-git.patsnap.com}"
+    timeout 10s glab config set host "$glab_host" --global >/dev/null 2>&1 || return 1
+    timeout 10s glab config set check_update false --global >/dev/null 2>&1 || return 1
+    if [[ -n "$glab_pat" ]]; then
+        printf '%s\n' "$glab_pat" | timeout 30s glab auth login \
+            --hostname "$glab_host" --stdin --insecure-storage >/dev/null 2>&1 || return 1
+        echo "GitLab CLI credentials configured (API connectivity not checked)."
     fi
-fi
-unset glab_pat
+}
 
-# Native app credentials let lark-cli obtain and renew tenant access tokens.
-if [[ -n "$lark_app_secret" || -n "$lark_user_token" || -n "$lark_tenant_token" ]]; then
+configure_lark() {
+    local app_secret user_token tenant_token
+    mkdir -p "$HOME/.agents/skills" || return 1
+    cp -R /opt/lark-skills/. "$HOME/.agents/skills/" || return 1
+    app_secret="$(runtime_secret LARK_APP_SECRET)" || return 1
+    user_token="$(runtime_secret LARK_USER_ACCESS_TOKEN)" || return 1
+    tenant_token="$(runtime_secret LARK_TENANT_ACCESS_TOKEN)" || return 1
+    if [[ -z "$app_secret" && -z "$user_token" && -z "$tenant_token" ]]; then
+        return 0
+    fi
     if [[ -z "${LARK_APP_ID:-}" ]]; then
-        echo "LARK_APP_ID is required for configured Lark credentials." >&2
-        exit 1
+        echo "Warning: LARK_APP_ID is required for configured Lark credentials." >&2
+        return 1
     fi
-    if [[ -n "$lark_app_secret" && ( -n "$lark_user_token" || -n "$lark_tenant_token" ) ]] || \
-       [[ -n "$lark_user_token" && -n "$lark_tenant_token" ]]; then
-        echo "Choose exactly one Lark credential mode." >&2
-        exit 1
+    if [[ -n "$app_secret" && ( -n "$user_token" || -n "$tenant_token" ) ]] || \
+       [[ -n "$user_token" && -n "$tenant_token" ]]; then
+        echo "Warning: Choose exactly one Lark credential mode." >&2
+        return 1
     fi
-    if [[ -n "$lark_app_secret" ]]; then
-        printf '%s\n' "$lark_app_secret" | lark-cli config init --name multica-runtime \
-            --app-id "$LARK_APP_ID" --app-secret-stdin --brand "${LARK_APP_BRAND:-feishu}" >/dev/null
-        lark-cli profile use multica-runtime >/dev/null
-        lark-cli config default-as "${LARK_DEFAULT_AS:-bot}" >/dev/null
+    if [[ -n "$app_secret" ]]; then
+        printf '%s\n' "$app_secret" | timeout 30s lark-cli config init --name multica-runtime \
+            --app-id "$LARK_APP_ID" --app-secret-stdin --brand "${LARK_APP_BRAND:-feishu}" >/dev/null 2>&1 || return 1
+        timeout 10s lark-cli profile use multica-runtime >/dev/null 2>&1 || return 1
+        timeout 10s lark-cli config default-as "${LARK_DEFAULT_AS:-bot}" >/dev/null 2>&1 || return 1
         echo "Lark CLI application profile configured."
-    elif [[ -n "$lark_user_token" && "${LARK_DEFAULT_AS:-bot}" != user ]] || \
-         [[ -n "$lark_tenant_token" && "${LARK_DEFAULT_AS:-bot}" != bot ]]; then
-        echo "LARK_DEFAULT_AS must match the supplied Lark access token." >&2
-        exit 1
+    elif [[ -n "$user_token" && "${LARK_DEFAULT_AS:-bot}" != user ]] || \
+         [[ -n "$tenant_token" && "${LARK_DEFAULT_AS:-bot}" != bot ]]; then
+        echo "Warning: LARK_DEFAULT_AS must match the supplied Lark access token." >&2
+        return 1
     fi
-fi
-unset lark_app_secret lark_user_token lark_tenant_token
+}
+
+configure_glab || echo "Warning: GitLab CLI setup failed; Multica startup will continue. Run ./doctor.sh for diagnostics." >&2
+configure_lark || echo "Warning: Lark CLI setup failed; Multica startup will continue. Run ./doctor.sh for diagnostics." >&2
 
 # Cover initial authentication and key rotation without exposing keys in argv.
-printf '%s\n' "$model_api_key" | codex login --with-api-key
+printf '%s\n' "$model_api_key" | timeout 30s codex login --with-api-key
 unset model_api_key
 
-printf '%s\n' "$multica_pat" | multica --profile container login --token
+printf '%s\n' "$multica_pat" | timeout 45s multica --profile container login --token
 unset multica_pat
 if [[ -n "${MULTICA_WORKSPACE:-}" ]]; then
-    multica --profile container workspace switch "$MULTICA_WORKSPACE"
+    timeout 45s multica --profile container workspace switch "$MULTICA_WORKSPACE"
 fi
 
 exec multica --profile container daemon start --foreground --no-auto-update \
     --device-name "$MULTICA_DEVICE_NAME" \
+    --max-concurrent-tasks "$max_concurrent_tasks" \
     --workspaces-root "$HOME/multica_workspaces"
