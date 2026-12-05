@@ -41,25 +41,29 @@ RUN npm install -g "@larksuite/cli@${LARK_CLI_VERSION}" \
     && test -f /opt/lark-skills/lark-shared/SKILL.md \
     && lark-cli --version
 
-# Pin the exact GitLab CLI release, including the requested build hash.
+# Pin the GitLab CLI release.
+ARG GLAB_VERSION=1.130.0
 RUN set -eu; \
-    archive="glab_1.130.0_linux_${TARGETARCH}.tar.gz"; \
-    url="https://gitlab.com/gitlab-org/cli/-/releases/v1.130.0/downloads"; \
+    archive="glab_${GLAB_VERSION}_linux_${TARGETARCH}.tar.gz"; \
+    url="https://gitlab.com/gitlab-org/cli/-/releases/v${GLAB_VERSION}/downloads"; \
     tmp="$(mktemp -d)"; cd "$tmp"; \
     curl -fsSL --retry 3 "$url/$archive" -o "$archive"; \
     curl -fsSL --retry 3 "$url/checksums.txt" -o checksums.txt; \
     grep -F "  $archive" checksums.txt | sha256sum -c -; \
     tar -xzf "$archive"; \
     install -m 755 bin/glab /usr/local/bin/glab; \
-    test "$(glab --version)" = "glab 1.130.0 (9b430a11f)"; \
+    test "$(glab --version | awk '{print $2}')" = "$GLAB_VERSION"; \
     cd /; rm -rf "$tmp"
 
-COPY glab-config.yml /opt/glab-config.yml
+# Merge generated model settings without discarding unrelated native Codex settings.
+RUN python3 -m pip install --no-cache-dir --target /opt/runtime-python tomlkit==0.13.3
+COPY runtime-secrets.sh /usr/local/lib/runtime-secrets.sh
+COPY --chmod=755 lark-cli-wrapper.sh /opt/runtime/bin/lark-cli
 COPY --chmod=755 start-multica.sh /usr/local/bin/start-multica
 ENV HOME=/home/node \
     NPM_CONFIG_PREFIX=/home/node/.local \
     PLAYWRIGHT_MCP_BROWSER=chromium \
-    PATH=/home/node/.local/bin:$PATH
+    PATH=/opt/runtime/bin:/home/node/.local/bin:$PATH
 
 USER node
 WORKDIR /home/node

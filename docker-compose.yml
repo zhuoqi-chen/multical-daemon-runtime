@@ -2,11 +2,6 @@ services:
   daemon:
     build:
       context: .
-      args:
-        MULTICA_VERSION: ${MULTICA_VERSION:-0.14.1}
-        CODEX_VERSION: ${CODEX_VERSION:-0.174.0}
-        PLAYWRIGHT_CLI_VERSION: ${PLAYWRIGHT_CLI_VERSION:-0.1.25}
-        LARK_CLI_VERSION: ${LARK_CLI_VERSION:-1.0.100}
     init: true
     restart: unless-stopped
     shm_size: 1gb
@@ -14,24 +9,23 @@ services:
       MULTICA_SERVER_URL: ${MULTICA_SERVER_URL:-https://api.multica.ai}
       MULTICA_WORKSPACE: ${MULTICA_WORKSPACE:-}
       MULTICA_DEVICE_NAME: ${MULTICA_DEVICE_NAME:-Multica Docker}
-    env_file:
-      - path: ./secrets/lark.env
-        required: false
-      - path: ./secrets/glab.env
-        required: false
+      CODEX_MODEL: ${CODEX_MODEL:-codex/gpt-6.1-sol}
+      CODEX_MODEL_PROVIDER: ${CODEX_MODEL_PROVIDER:-magpie}
+      CODEX_PROVIDER_NAME: ${CODEX_PROVIDER_NAME:-Magpie Gateway}
+      CODEX_BASE_URL: ${CODEX_BASE_URL:-http://host.docker.internal:3425/v1}
+      LARK_APP_ID: ${LARK_APP_ID:-}
+      LARK_APP_BRAND: ${LARK_APP_BRAND:-feishu}
+      LARK_DEFAULT_AS: ${LARK_DEFAULT_AS:-bot}
+      GLAB_HOST: ${GLAB_HOST:-git.patsnap.com}
     secrets:
-      - multica_pat
-      - model_api_key
+      - runtime_credentials
     volumes:
       - runtime_home:/home/node
-      - ./codex-config.toml:/home/node/.codex/config.toml:ro
     stop_grace_period: 60s
 
 secrets:
-  multica_pat:
-    file: ./secrets/multica-pat
-  model_api_key:
-    file: ./secrets/model-api-key
+  runtime_credentials:
+    file: ./secrets/runtime.env
 
 volumes:
   runtime_home:
