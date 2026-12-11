@@ -14,6 +14,7 @@
 | Chromium、Playwright CLI 0.1.25、Agent Skill | 网页操作与测试 |
 | 飞书 CLI 1.0.100、官方 Agent Skills | 飞书操作（需单独授权） |
 | GitLab CLI 1.130.0 | GitLab 项目、Issue、MR |
+| GuanCLI 1.0.79、官方 Agent Skill | 观远 BI 查询（支持 PAT） |
 | Docker CLI 29.8.2、Compose、Buildx | 可选 DooD 业务容器开发与测试 |
 
 [Ego Lite 官方仓库](https://github.com/citrolabs/ego-lite) 尚未提供 Linux 版，因此使用容器内的 Playwright Chromium 作为浏览器自动化替代方案，不继承 Mac 的浏览器登录态。
@@ -45,6 +46,7 @@ Docker Compose 将私有目录下的凭证文件作为只读 Secret 挂载到容
 - **Codex**：`CODEX_MODEL`、`CODEX_MODEL_PROVIDER`、`CODEX_PROVIDER_NAME`、`CODEX_BASE_URL`。默认接宿主机 Magpie 网关，使用 OpenAI Responses API。Multica Agent 的 Model 选项留空即可使用这里的默认模型。
 - **飞书**：`LARK_APP_ID`、`LARK_APP_BRAND`、`LARK_DEFAULT_AS`。
 - **GitLab**：`GLAB_HOST` 默认 `git.patsnap.com`，仅填写主机名（可含端口），不含协议。
+- **观远 BI**：`GUANCLI_BI_URL` 默认 `https://zhihuiya.guandatacloud.com`，需要使用其他环境时填写其 HTTPS 地址。
 - **工具版本**由 Dockerfile 的构建参数固定管理，不属于运行时配置。维护者升级时修改 Dockerfile 并重建镜像；GLAB 仍校验官方发行包的 SHA-256 和指定版本。
 
 ### secrets/runtime.env：敏感凭证
@@ -54,6 +56,7 @@ MULTICA_PAT=
 MODEL_API_KEY=
 LARK_APP_SECRET=
 GLAB_PAT=
+GUANCLI_PAT=
 LARK_USER_ACCESS_TOKEN=
 LARK_TENANT_ACCESS_TOKEN=
 ```
@@ -62,6 +65,7 @@ LARK_TENANT_ACCESS_TOKEN=
 - `MODEL_API_KEY`：必填，模型网关的 API Key。
 - `LARK_APP_SECRET`：可选，飞书应用密钥（不是 Access Token），配合 `.env` 的 App ID 自动配置机器人身份。
 - `GLAB_PAT`：可选，GitLab Personal Access Token。
+- `GUANCLI_PAT`：可选，观远 BI 的个人访问令牌，以 `gdpat_` 开头。
 - 飞书短期 Token 作为 App Secret 的替代方案：只填写 `LARK_USER_ACCESS_TOKEN`（user）或 `LARK_TENANT_ACCESS_TOKEN`（bot）之一，并在 `.env` 中选择匹配的 `LARK_DEFAULT_AS`。CLI 会在调用时读取真实 Token，不自动刷新外部短期 Token。
 
 ## 一键启动
@@ -190,6 +194,20 @@ docker compose exec daemon glab api user --hostname git.patsnap.com
 ```
 
 PAT 已写入本地配置不等于真实 HTTPS API 可达，需通过 API 请求验证。Git SSH clone/push 与 GLAB 的 HTTPS Token 相互独立，需要容器自己的 SSH 密钥和可信 `known_hosts`（公钥必须在 GitLab 授权）；不要复制或共享 Mac 的私钥。
+
+### 观远 GuanCLI（可选）
+
+在 [公司 BI 个人访问令牌页面](https://zhihuiya.guandatacloud.com/personal-access-token) 创建 PAT，填入 `secrets/runtime.env` 的 `GUANCLI_PAT`。容器启动时会验证令牌，验证通过后保存并启用 `multica-runtime` 配置。GuanCLI 将配置保存在 `runtime_home` Volume 中，Codex 可直接调用。令牌无效或网络不可达时会记录告警并继续启动。更新令牌后，按上面的运行时配置命令重新创建容器即可。
+
+也可以在容器内交互登录。运行以下第一条命令后选择「直接输入 Personal Access Token」并粘贴令牌，随后检查认证状态和身份。
+
+```bash
+docker compose exec daemon guancli auth login --profile multica-runtime --url https://zhihuiya.guandatacloud.com
+docker compose exec daemon guancli auth status --profile multica-runtime
+docker compose exec daemon guancli auth whoami --profile multica-runtime
+```
+
+首次使用时，`auth status` 应显示 `PAT: 有效`。有数据集读取权限时，可用 `docker compose exec daemon guancli ds tree` 确认访问权限。[GuanCLI 官方指南](https://docs.guandata.com/product/bi/guancli)
 
 ### 持久化与安全
 

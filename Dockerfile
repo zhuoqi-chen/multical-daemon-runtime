@@ -61,6 +61,17 @@ RUN python3 -m pip install --no-cache-dir --target /opt/runtime-python tomlkit==
 COPY --from=docker_cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker_cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
 RUN docker --version && docker compose version && docker buildx version
+
+# Run a native subcommand during installation so the npm wrapper sets executable permissions before USER node.
+ARG GUANCLI_VERSION=1.0.79
+RUN GUAN_SKIP_INSTALL_SKILL=1 npm install -g "@guandata/guancli@${GUANCLI_VERSION}" \
+    && test "$(guancli version)" = "$GUANCLI_VERSION" \
+    && guancli auth login --help >/dev/null \
+    && mkdir -p /opt/guancli-skills \
+    && cp -R "$(npm root -g)/@guandata/guancli/skills/guancli" /opt/guancli-skills/ \
+    && test -f /opt/guancli-skills/guancli/SKILL.md \
+    && rm -rf /root/.npm
+
 COPY runtime-secrets.sh /usr/local/lib/runtime-secrets.sh
 COPY --chmod=755 lark-cli-wrapper.sh /opt/runtime/bin/lark-cli
 COPY --chmod=755 start-multica.sh /usr/local/bin/start-multica
@@ -75,6 +86,6 @@ WORKDIR /home/node
 RUN mkdir -p .multica .codex .local/bin multica_workspaces \
     && playwright-cli install --skills=agents --global \
     && multica version && codex --version && node --version \
-    && python3 --version && playwright-cli --version
+    && python3 --version && playwright-cli --version && guancli auth login --help >/dev/null
 
 CMD ["/usr/local/bin/start-multica"]

@@ -102,8 +102,39 @@ configure_lark() {
     fi
 }
 
+guancli_pat_login() {
+    # GuanCLI 1.0.79 uses option 3 for interactive PAT input.
+    # Read its input from a pipe to avoid passing the PAT as a process argument.
+    printf '%s\n' 3 "$guancli_pat" | timeout 15s guancli auth login \
+        --url "$bi_url" --profile multica-runtime --default >/dev/null 2>&1
+}
+
+configure_guancli() (
+    local guancli_pat bi_url config_dir
+    mkdir -p "$HOME/.agents/skills" || return 1
+    cp -R /opt/guancli-skills/guancli "$HOME/.agents/skills/" || return 1
+    guancli_pat="$(runtime_secret GUANCLI_PAT)" || return 1
+    [[ -n "$guancli_pat" ]] || return 0
+    bi_url="${GUANCLI_BI_URL:-https://zhihuiya.guandatacloud.com}"
+    if [[ "$guancli_pat" != gdpat_?* || "$guancli_pat" == *[[:space:]]* || "$bi_url" != https://?* ]]; then
+        echo "Warning: GuanCLI requires a gdpat_ token and an HTTPS BI URL." >&2
+        return 1
+    fi
+
+    # A successful login command can save an invalid token and make it the default.
+    # Validate in a temporary config before changing the runtime's saved profile.
+    config_dir="$(mktemp -d)" || return 1
+    trap 'rm -rf -- "$config_dir"' EXIT
+    GUANCLI_CONFIG_DIR="$config_dir" guancli_pat_login || return 1
+    GUANCLI_CONFIG_DIR="$config_dir" timeout 12s guancli auth status --profile multica-runtime 2>/dev/null \
+        | awk '/^PAT:[[:space:]]+有效[[:space:]]*$/ { valid=1 } END { exit !valid }' || return 1
+    guancli_pat_login || return 1
+    echo "GuanCLI PAT verified and configured."
+)
+
 configure_glab || echo "Warning: GitLab CLI setup failed; Multica startup will continue. Run ./doctor.sh for diagnostics." >&2
 configure_lark || echo "Warning: Lark CLI setup failed; Multica startup will continue. Run ./doctor.sh for diagnostics." >&2
+configure_guancli || echo "Warning: GuanCLI setup failed; Multica startup will continue." >&2
 
 # Cover initial authentication and key rotation without exposing keys in argv.
 printf '%s\n' "$model_api_key" | timeout 30s codex login --with-api-key

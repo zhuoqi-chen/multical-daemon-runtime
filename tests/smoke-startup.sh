@@ -12,6 +12,7 @@ MULTICA_PAT=synthetic-multica
 MODEL_API_KEY=synthetic-model
 GLAB_PAT=synthetic-glab
 LARK_APP_SECRET=synthetic-lark
+GUANCLI_PAT=gdpat_smoke
 CREDENTIALS
 
 docker run --rm --network none --entrypoint bash \
@@ -40,11 +41,46 @@ case "$*" in
     *) exit 1;;
 esac
 STUB
+    cat > /tmp/mock-bin/guancli <<'"'"'STUB'"'"'
+#!/usr/bin/env bash
+set -eu
+case "$*" in
+    "auth login --url https://zhihuiya.guandatacloud.com --profile multica-runtime --default")
+        read -r method
+        read -r pat
+        [[ "$method" == 3 && "$pat" == gdpat_smoke ]]
+        if [[ -n "${GUANCLI_CONFIG_DIR:-}" ]]; then
+            printf "%s\n" "$GUANCLI_CONFIG_DIR" > "$HOME/staged-config-dir"
+        else
+            touch "$HOME/pat-configured"
+        fi
+        ;;
+    "auth status --profile multica-runtime")
+        [[ "$GUANCLI_CONFIG_DIR" == "$(cat "$HOME/staged-config-dir")" ]]
+        if [[ "${GUANCLI_SMOKE_REJECT:-0}" == 1 ]]; then
+            printf "PAT:        无效\n"
+        else
+            printf "PAT:        有效\n"
+        fi
+        ;;
+    *) exit 1;;
+esac
+STUB
     chmod +x /tmp/mock-bin/*
     output="$(/usr/local/bin/start-multica 2>&1)"
     grep -q "GitLab CLI setup failed; Multica startup will continue" <<< "$output"
     grep -q "Lark CLI setup failed; Multica startup will continue" <<< "$output"
     echo "PASS: optional setup failures do not block daemon startup and concurrency is forwarded"
+    grep -q "GuanCLI PAT verified and configured" <<< "$output"
+    test -f "$HOME/.agents/skills/guancli/SKILL.md"
+    test -f "$HOME/pat-configured"
+    test ! -e "$(cat "$HOME/staged-config-dir")"
+    rm "$HOME/pat-configured"
+    output="$(GUANCLI_SMOKE_REJECT=1 /usr/local/bin/start-multica 2>&1)"
+    grep -q "GuanCLI setup failed; Multica startup will continue" <<< "$output"
+    test ! -e "$HOME/pat-configured"
+    test ! -e "$(cat "$HOME/staged-config-dir")"
+    echo "PASS: only a server-verified GuanCLI PAT reaches the runtime profile"
     if output="$(MULTICA_DAEMON_MAX_CONCURRENT_TASKS=0 /usr/local/bin/start-multica 2>&1)"; then
         echo "FAIL: invalid concurrency accepted" >&2; exit 1
     fi

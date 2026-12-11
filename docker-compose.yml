@@ -26,6 +26,7 @@ services:
       LARK_APP_BRAND: ${LARK_APP_BRAND:-feishu}
       LARK_DEFAULT_AS: ${LARK_DEFAULT_AS:-bot}
       GLAB_HOST: ${GLAB_HOST:-git.patsnap.com}
+      GUANCLI_BI_URL: ${GUANCLI_BI_URL:-https://zhihuiya.guandatacloud.com}
     secrets:
       - runtime_credentials
     volumes:

@@ -158,6 +158,48 @@ else:
     else:
         report("GitLab SSH", "FAIL", "主机名无效")
 
+def check_guancli():
+    name = "GuanCLI PAT"
+    profile = "multica-runtime"
+    result = run("guancli", "auth", "status", "--profile", profile)
+    if result is None or result.returncode != 0:
+        if result is not None and f"未找到配置 '{profile}'" in (result.stdout + result.stderr):
+            if secrets.get("GUANCLI_PAT"):
+                report(name, "FAIL", "已配置 GUANCLI_PAT，但容器中没有登录配置")
+            else:
+                report(name, "SKIP", "未配置 PAT 或手动登录")
+        else:
+            report(name, "FAIL", reason(result))
+        return
+
+    fields = {}
+    for line in result.stdout.splitlines():
+        key, sep, value = line.partition(":")
+        if sep:
+            fields[key.strip()] = value.strip()
+
+    expected_url = os.environ.get("GUANCLI_BI_URL", "").rstrip("/")
+    if expected_url and fields.get("URL", "").rstrip("/") != expected_url:
+        report(name, "FAIL", "登录配置的 BI 地址与 GUANCLI_BI_URL 不一致")
+        return
+    if fields.get("登录方式") != "personal_token":
+        report(name, "FAIL", "当前配置未使用 PAT 登录")
+        return
+    status = fields.get("PAT")
+    # auth status also exits successfully when the server rejects the PAT.
+    if status != "有效":
+        detail = f"PAT {status}" if status in ("无效", "已过期", "无法验证") else "无法识别 PAT 状态"
+        report(name, "FAIL", detail)
+        return
+
+    identity = run("guancli", "auth", "whoami", "--profile", profile)
+    if identity is not None and identity.returncode == 0:
+        report(name, "OK", "PAT 有效，已验证登录身份")
+    else:
+        report(name, "FAIL", f"PAT 有效，身份验证失败（{reason(identity)}）")
+
+check_guancli()
+
 # Launch the preinstalled Chromium directly, without creating a persistent browser session.
 browser = r"""
 const { chromium } = require(require.resolve('playwright', {
