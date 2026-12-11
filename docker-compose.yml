@@ -2,9 +2,17 @@ services:
   daemon:
     build:
       context: .
+    command:
+      - /bin/sh
+      - -c
+      - |
+        playwright-cli show --host=0.0.0.0 --port=8939 &
+        exec /usr/local/bin/start-multica
     init: true
     restart: unless-stopped
     shm_size: 1gb
+    ports:
+      - "127.0.0.1:${PLAYWRIGHT_DASHBOARD_PORT:-8939}:8939"
     environment:
       MULTICA_SERVER_URL: ${MULTICA_SERVER_URL:-https://api.multica.ai}
       MULTICA_WORKSPACE: ${MULTICA_WORKSPACE:-}

@@ -141,6 +141,10 @@ Agent 在共享工作区可直接运行 `docker build`、`docker compose up -d` 
 
 ### 浏览器自动化
 
+`docker compose up -d` 会随 daemon 启动 Playwright Dashboard。在 Docker 宿主机打开 [Playwright Dashboard](http://127.0.0.1:8939/)，有会话启动时会自动出现在列表里。选中标签页即可观看，点击 **Enable interactive mode** 可接管登录，按 `Esc` 退出交互模式。
+
+Dashboard 的端口映射绑定在宿主机的 `127.0.0.1`。如需更换端口，在 `.env` 设置 `PLAYWRIGHT_DASHBOARD_PORT` 后运行 `docker compose up -d`。首次应用配置或更换端口会重建 daemon 容器，结束容器中正在运行的浏览器会话。
+
 Playwright 在容器中默认以无头模式运行，已为 Codex 安装全局 Skill：
 
 ```bash
