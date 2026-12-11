@@ -67,6 +67,7 @@ COPY --chmod=755 start-multica.sh /usr/local/bin/start-multica
 ENV HOME=/home/node \
     NPM_CONFIG_PREFIX=/home/node/.local \
     PLAYWRIGHT_MCP_BROWSER=chromium \
+    PLAYWRIGHT_MCP_USER_DATA_DIR=/home/node/.browser-profiles/default \
     PATH=/opt/runtime/bin:/home/node/.local/bin:$PATH
 
 USER node

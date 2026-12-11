@@ -148,12 +148,14 @@ Dashboard 的端口映射绑定在宿主机的 `127.0.0.1`。如需更换端口�
 Playwright 在容器中默认以无头模式运行，已为 Codex 安装全局 Skill：
 
 ```bash
-docker compose exec daemon playwright-cli -s=demo open https://example.com --browser=chromium --persistent
+docker compose exec daemon playwright-cli -s=demo open https://example.com --browser=chromium
 docker compose exec daemon playwright-cli -s=demo snapshot
 docker compose exec daemon playwright-cli -s=demo close
 ```
 
-不同 session name 隔离任务，长期登录态可使用容器内的持久化 profile。
+Dockerfile 通过 Playwright 原生变量 `PLAYWRIGHT_MCP_USER_DATA_DIR` 将镜像的默认 profile 固定为 `/home/node/.browser-profiles/default`。普通的 `playwright-cli open` 会复用该目录，直接打开网址或先开空白页再 `goto` 都能保存登录态。容器重建时请保留 `runtime_home` 卷。网站登录过期后可在 Dashboard 重新登录。
+
+同一 profile 同时供一个浏览器实例使用。任务结束后用同一会话名执行 `playwright-cli close`，下个任务可重新打开。并发任务或使用不同浏览器时可传各自的 `--profile`。需要临时会话时，用 `env -u PLAYWRIGHT_MCP_USER_DATA_DIR playwright-cli open`。
 
 ### 飞书 CLI（可选）
 
