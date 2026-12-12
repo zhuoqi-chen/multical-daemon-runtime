@@ -45,7 +45,7 @@ Docker Compose 将私有目录下的凭证文件作为只读 Secret 挂载到容
 - **Multica**：默认连接 SaaS（`https://api.multica.ai`），自托管实例设置 `MULTICA_SERVER_URL` 和可选 `MULTICA_WORKSPACE`。通过 `MULTICA_DAEMON_MAX_CONCURRENT_TASKS` 配置最大并发任务数（默认 2，必须为正整数）。宿主 Mac 上的服务使用容器可达地址，如 `http://host.docker.internal:8080`，而不是容器内的 localhost。
 - **Codex**：`CODEX_MODEL`、`CODEX_MODEL_PROVIDER`、`CODEX_PROVIDER_NAME`、`CODEX_BASE_URL`。默认接宿主机 Magpie 网关，使用 OpenAI Responses API。Multica Agent 的 Model 选项留空即可使用这里的默认模型。
 - **飞书**：`LARK_APP_ID`、`LARK_APP_BRAND`、`LARK_DEFAULT_AS`。
-- **GitLab**：`GLAB_HOST` 默认 `git.patsnap.com`，仅填写主机名（可含端口），不含协议。
+- **GitLab**：`GLAB_HOST` 默认 `git.patsnap.com`，仅填写主机名（可含端口），不含协议；`GLAB_API_PROTOCOL` 默认 `http`，与公司 GitLab 一致。其他实例可设置为 `https`。
 - **观远 BI**：`GUANCLI_BI_URL` 默认 `https://zhihuiya.guandatacloud.com`，需要使用其他环境时填写其 HTTPS 地址。
 - **工具版本**由 Dockerfile 的构建参数固定管理，不属于运行时配置。维护者升级时修改 Dockerfile 并重建镜像；GLAB 仍校验官方发行包的 SHA-256 和指定版本。
 
@@ -111,7 +111,7 @@ docker compose up -d --no-build   # 再启动（复用本地镜像）
 ./doctor.sh
 ```
 
-在容器内检查必需凭证、守护进程、Codex 原生配置和模型网关（`/models`，不消耗推理额度）、飞书真实 API、GitLab HTTPS API 与 SSH、Chromium 启动和磁盘空间。不输出密钥或原始认证响应。不改变账户、任务或远端资源；没有配置的可选 API 显示 SKIP。任何失败检查会返回非零退出码，方便后续自动化检查。注意 Docker Healthcheck 只检查 daemon 就绪，Doctor 是更全面的工具诊断。
+在容器内检查必需凭证、守护进程、Codex 原生配置和模型网关（`/models`，不消耗推理额度）、飞书真实 API、GitLab API 协议与真实请求、SSH、Chromium 启动和磁盘空间。不输出密钥或原始认证响应。不改变账户、任务或远端资源；没有配置的可选 API 显示 SKIP。任何失败检查会返回非零退出码，方便后续自动化检查。注意 Docker Healthcheck 只检查 daemon 就绪，Doctor 是更全面的工具诊断。
 
 ### Docker 容器开发（可选 DooD）
 
@@ -184,16 +184,17 @@ docker compose exec daemon lark-cli auth status --verify
 
 ### GitLab CLI
 
-在 `.env` 配置 `GLAB_HOST`，在 `secrets/runtime.env` 配置 `GLAB_PAT`。启动时用标准输入重新配置 CLI 认证，不覆盖其他主机已保存的凭证。未配置 PAT 或登录初始化失败，不阻止 Multica 启动。
+在 `.env` 配置 `GLAB_HOST=git.patsnap.com` 和 `GLAB_API_PROTOCOL=http`，在 `secrets/runtime.env` 配置 `GLAB_PAT`。启动时先同步该主机的 API 协议（修正持久卷中旧的 HTTPS 配置），再用标准输入重新配置 CLI 认证，不覆盖其他主机已保存的凭证。未配置 PAT 时仍会同步协议，保留手动登录的凭证；登录初始化失败不阻止 Multica 启动。
 
 ```bash
 docker compose exec daemon glab --version
 docker compose exec daemon glab config get host --global
+docker compose exec daemon glab config get api_protocol --host git.patsnap.com
 docker compose exec daemon glab auth status --hostname git.patsnap.com
 docker compose exec daemon glab api user --hostname git.patsnap.com
 ```
 
-PAT 已写入本地配置不等于真实 HTTPS API 可达，需通过 API 请求验证。Git SSH clone/push 与 GLAB 的 HTTPS Token 相互独立，需要容器自己的 SSH 密钥和可信 `known_hosts`（公钥必须在 GitLab 授权）；不要复制或共享 Mac 的私钥。
+PAT 已写入本地配置不等于真实 API 可达，需通过 API 请求验证。公司实例的 REST API 应为 `http://git.patsnap.com/api/v4/`，GraphQL 应为 `http://git.patsnap.com/api/graphql/`。API 的 HTTP/HTTPS 协议与 Git 的 SSH 协议独立；Git SSH clone/push 需要容器自己的 SSH 密钥和可信 `known_hosts`（公钥必须在 GitLab 授权），不要复制或共享 Mac 的私钥。
 
 ### 观远 GuanCLI（可选）
 
@@ -227,6 +228,6 @@ docker compose exec daemon guancli auth whoami --profile multica-runtime
 ```
 
 
-arm64 镜像、Multica daemon、Codex 模型网关、Playwright Chromium 和飞书机器人认证此前均已实际验证。GitLab HTTPS API 取决于公司网络，SSH 取决于公钥授权；x86_64 镜像尚未实测。
+arm64 镜像、Multica daemon、Codex 模型网关、Playwright Chromium 和飞书机器人认证此前均已实际验证。GitLab HTTP API 取决于公司网络和 PAT，SSH 取决于公钥授权；x86_64 镜像尚未实测。
 
 参考：[Multica 容器运行说明](https://multica.ai/docs/zh/daemon-runtimes) · [Docker Compose Secrets](https://docs.docker.com/compose/how-tos/use-secrets/) · [Playwright CLI](https://github.com/microsoft/playwright-cli)。

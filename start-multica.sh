@@ -58,14 +58,22 @@ PYCODE
 # Optional integrations must not prevent the core daemon from starting.
 # Explicit returns are needed because these functions run inside conditionals.
 configure_glab() {
-    local glab_pat glab_host
+    local glab_pat glab_host glab_api_protocol
     glab_pat="$(runtime_secret GLAB_PAT)" || return 1
     glab_host="${GLAB_HOST:-git.patsnap.com}"
+    glab_api_protocol="${GLAB_API_PROTOCOL:-http}"
+    if [[ "$glab_api_protocol" != http && "$glab_api_protocol" != https ]]; then
+        echo "Warning: GLAB_API_PROTOCOL must be http or https." >&2
+        return 1
+    fi
     timeout 10s glab config set host "$glab_host" --global >/dev/null 2>&1 || return 1
     timeout 10s glab config set check_update false --global >/dev/null 2>&1 || return 1
+    # Repair persisted HTTPS settings even when credentials were configured manually.
+    timeout 10s glab config set api_protocol "$glab_api_protocol" --host "$glab_host" >/dev/null 2>&1 || return 1
     if [[ -n "$glab_pat" ]]; then
         printf '%s\n' "$glab_pat" | timeout 30s glab auth login \
-            --hostname "$glab_host" --stdin --insecure-storage >/dev/null 2>&1 || return 1
+            --hostname "$glab_host" --api-protocol "$glab_api_protocol" \
+            --stdin --insecure-storage >/dev/null 2>&1 || return 1
         echo "GitLab CLI credentials configured (API connectivity not checked)."
     fi
 }

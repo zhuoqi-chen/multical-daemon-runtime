@@ -138,12 +138,19 @@ else:
     if not secrets.get("GLAB_PAT") and not (r and r.returncode == 0 and r.stdout.strip()):
         report("GitLab API", "SKIP", "未配置 PAT")
     else:
-        r = run("glab", "api", "user", "--hostname", host)
-        d = data(r)
-        if d.get("id") and d.get("username"):
-            report("GitLab API", "OK", "已验证用户身份")
+        protocol = os.environ.get("GLAB_API_PROTOCOL") or "http"
+        r = run("glab", "config", "get", "api_protocol", "--host", host)
+        if protocol not in ("http", "https"):
+            report("GitLab API", "FAIL", "GLAB_API_PROTOCOL 必须为 http 或 https")
+        elif r is None or r.returncode != 0 or r.stdout.strip() != protocol:
+            report("GitLab API", "FAIL", f"API 协议未同步，预期 {protocol}；请更新启动配置")
         else:
-            report("GitLab API", "FAIL", reason(r))
+            r = run("glab", "api", "user", "--hostname", host)
+            d = data(r)
+            if d.get("id") and d.get("username"):
+                report("GitLab API", "OK", f"{protocol}://{host}/api/v4/ 已验证用户身份")
+            else:
+                report("GitLab API", "FAIL", f"{protocol}://{host}/api/v4/: {reason(r)}")
     try:
         hostname = parse.urlsplit("//" + host).hostname
     except ValueError:
