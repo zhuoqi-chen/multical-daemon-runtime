@@ -54,6 +54,29 @@
 
 [Ego Lite 官方仓库](https://github.com/citrolabs/ego-lite) 尚未提供 Linux 版，因此使用容器内的 Playwright Chromium 作为浏览器自动化替代方案，不继承 Mac 的浏览器登录态。
 
+## 构建缓存
+
+Dockerfile 按“系统依赖 → Python / Docker / pnpm → GitLab / 飞书 / GuanCLI → Playwright 与 Chromium → Multica → Codex → 用户环境与 Skill → 运行脚本”的顺序组织。稳定、下载量大的依赖在前，常更新的工具和项目脚本在后。各工具的版本 ARG 紧邻安装步骤声明，避免版本变更让更早的 RUN 失去缓存。
+
+| 修改内容 | 可复用的前置缓存 | 需要重新执行的主要步骤 |
+| --- | --- | --- |
+| `docker/runtime/*.sh` | 全部工具安装、用户环境和 Skill | 对应文件及后续的 COPY |
+| `CODEX_VERSION` | 系统依赖、其他 CLI、Chromium | Codex 安装及后续步骤 |
+| `MULTICA_VERSION` | 系统依赖、其他集成、Playwright / Chromium | Multica、Codex 安装及后续步骤 |
+| `PLAYWRIGHT_CLI_VERSION` | 系统依赖、Python / Docker / pnpm、GitLab / 飞书 / GuanCLI | Playwright / Chromium、Multica、Codex 及后续步骤 |
+
+npm 安装使用 BuildKit 的 `/root/.npm` 缓存挂载；即使某层需要重新执行，也能复用之前下载的包。下载缓存保留在构建器中，不写入最终镜像。APT 仍在同一 RUN 中执行 update、install 和索引清理。
+
+查看每一步是否命中 `CACHED`：
+
+```bash
+docker compose --progress plain build daemon
+```
+
+首次使用调整后的 Dockerfile 会重建受影响的层，此后相同构建器可以复用缓存。更换构建器、清理缓存、更新基础镜像或修改前置安装步骤，仍会影响后续层；层缓存也不会替代构建前的基础镜像元数据检查。
+
+依据：[Docker 缓存优化](https://docs.docker.com/build/cache/optimize/) · [ARG 对缓存的影响](https://docs.docker.com/reference/dockerfile/#impact-on-build-caching) · [Dockerfile 构建最佳实践](https://docs.docker.com/build/building/best-practices/)。
+
 ## 统一配置
 
 日常只维护两个文件：
