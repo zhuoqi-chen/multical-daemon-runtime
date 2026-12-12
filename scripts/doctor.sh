@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-# Run checks inside the same container and identity as the Agent.
+# Launch from the host; run checks inside the same container and identity as the Agent.
 # Never print raw CLI output or credential values.
 docker compose exec -T daemon python3 - <<'PY'
 import json

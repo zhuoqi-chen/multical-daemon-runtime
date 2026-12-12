@@ -1,3 +1,5 @@
 .env
 secrets/
 /workspaces/
+__pycache__/
+*.pyc

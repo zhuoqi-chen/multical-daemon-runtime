@@ -1,9 +1,9 @@
 FROM docker:29.8.2-cli AS docker_cli
 FROM node:22-bookworm-slim
 
-ARG MULTICA_VERSION=0.14.1
-ARG CODEX_VERSION=0.174.0
-ARG PLAYWRIGHT_CLI_VERSION=0.1.25
+ARG MULTICA_VERSION=0.15.0
+ARG CODEX_VERSION=0.177.3
+ARG PLAYWRIGHT_CLI_VERSION=0.1.26
 ARG TARGETARCH
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -72,9 +72,9 @@ RUN GUAN_SKIP_INSTALL_SKILL=1 npm install -g "@guandata/guancli@${GUANCLI_VERSIO
     && test -f /opt/guancli-skills/guancli/SKILL.md \
     && rm -rf /root/.npm
 
-COPY runtime-secrets.sh /usr/local/lib/runtime-secrets.sh
-COPY --chmod=755 lark-cli-wrapper.sh /opt/runtime/bin/lark-cli
-COPY --chmod=755 start-multica.sh /usr/local/bin/start-multica
+COPY docker/runtime/runtime-secrets.sh /usr/local/lib/runtime-secrets.sh
+COPY --chmod=755 docker/runtime/lark-cli-wrapper.sh /opt/runtime/bin/lark-cli
+COPY --chmod=755 docker/runtime/start-multica.sh /usr/local/bin/start-multica
 ENV HOME=/home/node \
     NPM_CONFIG_PREFIX=/home/node/.local \
     PLAYWRIGHT_MCP_BROWSER=chromium \

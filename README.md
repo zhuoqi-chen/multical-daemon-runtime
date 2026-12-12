@@ -2,16 +2,51 @@
 
 在独立 Linux 容器中运行 Multica 守护进程和 Codex。支持 Apple Silicon（arm64）和 x86_64；宿主机只需 Docker + Docker Compose v2。
 
+## 项目目录与执行位置
+
+```text
+.
+├── Dockerfile                     # 镜像构建入口：安装工具、固定版本、复制运行脚本
+├── docker-compose.yml             # 宿主机部署入口
+├── docker-compose.dood.yml         # 可选 DooD 配置
+├── docker/
+│   └── runtime/                   # 构建时复制进镜像，容器运行时使用
+│       ├── start-multica.sh        # 初始化配置、认证并启动 daemon
+│       ├── runtime-secrets.sh      # 供运行脚本 source 的凭证读取函数
+│       └── lark-cli-wrapper.sh     # 调用飞书 CLI 时按需注入 Token
+├── scripts/                       # 维护者在宿主机执行
+│   ├── doctor.sh                  # 通过 Compose 在运行中的容器内检查环境
+│   └── update-versions.py          # 查询官方版本并更新根目录 Dockerfile
+├── tests/                         # 维护者从宿主机启动的隔离测试
+│   ├── smoke-startup.sh            # 模拟凭证、离线验证启动逻辑
+│   └── smoke-dood.sh               # 验证 Docker 构建、Compose 和共享目录
+├── .env.example                   # 普通配置模板
+├── runtime.env.example            # 凭证模板
+├── .env                           # 本地普通配置，Git 忽略
+├── secrets/runtime.env            # 本地凭证，Git 忽略
+└── workspaces/                    # 可选业务工作区，Git 忽略
+```
+
+| 执行阶段 | 文件 | 如何执行 |
+| --- | --- | --- |
+| 镜像构建 | `Dockerfile` 的 `RUN` 步骤 | 在宿主机运行 `docker compose build` 或 `docker compose up -d --build`，由 Docker 在构建环境中安装工具 |
+| 容器启动 | `docker/runtime/start-multica.sh` | 镜像内路径为 `/usr/local/bin/start-multica`，由镜像 CMD 或 Compose 自动调用 |
+| 容器内工具调用 | `docker/runtime/lark-cli-wrapper.sh`、`runtime-secrets.sh` | 包装器安装到 `/opt/runtime/bin/lark-cli`；凭证函数安装到 `/usr/local/lib/runtime-secrets.sh` 并由启动脚本和包装器加载 |
+| 宿主机维护 | `scripts/doctor.sh`、`scripts/update-versions.py` | 维护者手动执行；Doctor 将检查代码发送到容器执行，版本更新脚本直接修改本地 Dockerfile |
+| 维护者验证 | `tests/smoke-*.sh` | 在宿主机执行，在隔离测试容器中验证 |
+
+软件安装步骤集中在 Dockerfile，目前无需单独的构建脚本目录。`.dockerignore` 仅允许 Dockerfile 和 `docker/runtime/*.sh` 进入构建上下文，维护脚本、测试、本地配置、凭证和业务工作区均不传入构建。
+
 ## 预装环境
 
 | 工具 | 用途 |
 | --- | --- |
-| Multica CLI 0.14.1 | 注册并运行 Codex runtime |
-| Codex CLI 0.174.0 | Agent 任务 |
+| Multica CLI | 注册并运行 Codex runtime，版本见 Dockerfile |
+| Codex CLI | Agent 任务，版本见 Dockerfile |
 | Node.js 22、npm、pnpm、yarn | Node / 前端开发 |
 | Python 3、pip、venv、pipx | Python 开发 |
 | Git、SSH、curl、jq、ripgrep、build-essential 等 | 常用研发工具 |
-| Chromium、Playwright CLI 0.1.25、Agent Skill | 网页操作与测试 |
+| Chromium、Playwright CLI、Agent Skill | 网页操作与测试，CLI 版本见 Dockerfile |
 | 飞书 CLI 1.0.100、官方 Agent Skills | 飞书操作（需单独授权） |
 | GitLab CLI 1.130.0 | GitLab 项目、Issue、MR |
 | GuanCLI 1.0.79、官方 Agent Skill | 观远 BI 查询（支持 PAT） |
@@ -70,7 +105,7 @@ LARK_TENANT_ACCESS_TOKEN=
 
 ## 一键启动
 
-首次部署、修改 Dockerfile 或安装脚本时需要构建镜像：
+首次部署、修改 Dockerfile 或 `docker/runtime/` 下的脚本时需要构建镜像：
 
 ```bash
 docker compose up -d --build
@@ -105,10 +140,32 @@ docker compose down               # 停止（保留 Volume）
 docker compose up -d --no-build   # 再启动（复用本地镜像）
 ```
 
+### 一键更新工具版本
+
+宿主机安装 Python 3.9 或更高版本后，在项目目录运行：
+
+```bash
+./scripts/update-versions.py
+```
+
+脚本从 Multica 官方 GitHub 最新稳定 Release 和 npm 上 `@openai/codex`、`@playwright/cli` 的 `latest` 标签查询版本，只更新 Dockerfile 中对应的三个 ARG。所有查询和参数检查通过后才写入，任一失败时返回非零退出码并保留原文件。默认定位项目根目录下的 Dockerfile，也可以通过 `--dockerfile /path/to/Dockerfile` 指定；从其他目录使用脚本的绝对路径调用时也能正确定位。
+
+仅查看更新内容：
+
+```bash
+./scripts/update-versions.py --dry-run
+```
+
+更新后，在没有正在执行的任务时重建并启用新版本：
+
+```bash
+docker compose up -d --build
+```
+
 ### 一键诊断
 
 ```bash
-./doctor.sh
+./scripts/doctor.sh
 ```
 
 在容器内检查必需凭证、守护进程、Codex 原生配置和模型网关（`/models`，不消耗推理额度）、飞书真实 API、GitLab API 协议与真实请求、SSH、Chromium 启动和磁盘空间。不输出密钥或原始认证响应。不改变账户、任务或远端资源；没有配置的可选 API 显示 SKIP。任何失败检查会返回非零退出码，方便后续自动化检查。注意 Docker Healthcheck 只检查 daemon 就绪，Doctor 是更全面的工具诊断。
@@ -128,7 +185,7 @@ docker compose up -d --no-build   # 再启动（复用本地镜像）
    DOOD_WORKSPACES_ROOT=/absolute/path/to/multical-daemon-runtime/workspaces
    ```
 
-4. 确认没有正在执行的 Multica 任务后，执行 `docker compose up -d --build`。以后仍可使用原有 `docker compose` 和 `./doctor.sh` 命令；Doctor 将额外检查 Docker 引擎、Compose、Buildx 和共享目录权限。
+4. 确认没有正在执行的 Multica 任务后，执行 `docker compose up -d --build`。以后仍可使用 `docker compose` 和 `./scripts/doctor.sh` 命令；Doctor 将额外检查 Docker 引擎、Compose、Buildx 和共享目录权限。
 
    ```bash
    docker compose exec daemon docker version

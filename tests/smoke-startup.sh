@@ -17,7 +17,9 @@ CREDENTIALS
 
 docker run --rm --network none --entrypoint bash \
   --mount "type=bind,src=$fixture,dst=/run/secrets/runtime_credentials,readonly" \
-  --mount "type=bind,src=$PWD/start-multica.sh,dst=/usr/local/bin/start-multica,readonly" \
+  --mount "type=bind,src=$PWD/docker/runtime/start-multica.sh,dst=/usr/local/bin/start-multica,readonly" \
+  --mount "type=bind,src=$PWD/docker/runtime/runtime-secrets.sh,dst=/usr/local/lib/runtime-secrets.sh,readonly" \
+  --mount "type=bind,src=$PWD/docker/runtime/lark-cli-wrapper.sh,dst=/opt/runtime/bin/lark-cli,readonly" \
   "$image" -ec '
     export HOME=/tmp/smoke-home
     mkdir -p "$HOME" /tmp/mock-bin

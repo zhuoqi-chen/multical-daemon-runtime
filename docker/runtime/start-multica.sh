@@ -140,8 +140,8 @@ configure_guancli() (
     echo "GuanCLI PAT verified and configured."
 )
 
-configure_glab || echo "Warning: GitLab CLI setup failed; Multica startup will continue. Run ./doctor.sh for diagnostics." >&2
-configure_lark || echo "Warning: Lark CLI setup failed; Multica startup will continue. Run ./doctor.sh for diagnostics." >&2
+configure_glab || echo "Warning: GitLab CLI setup failed; Multica startup will continue. Run ./scripts/doctor.sh on the host for diagnostics." >&2
+configure_lark || echo "Warning: Lark CLI setup failed; Multica startup will continue. Run ./scripts/doctor.sh on the host for diagnostics." >&2
 configure_guancli || echo "Warning: GuanCLI setup failed; Multica startup will continue." >&2
 
 # Cover initial authentication and key rotation without exposing keys in argv.
